@@ -77,3 +77,10 @@ credentials/
 # Local-only documentation
 /docs/
 /archive/docs/
+
+# Signing keys, certificates and local secrets
+*.pem
+*.p8
+*.key
+.dev.vars
+keystore.properties
