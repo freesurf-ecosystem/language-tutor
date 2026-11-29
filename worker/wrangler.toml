@@ -4,11 +4,7 @@ compatibility_date = "2024-12-01"
 
 [vars]
 ENVIRONMENT = "production"
-# Optional model/voice overrides (defaults live in src/index.ts):
-TOGETHER_ASR_MODEL = "openai/whisper-large-v3"
-TOGETHER_LLM_MODEL = "MiniMaxAI/MiniMax-M3.1-Flash"
-TOGETHER_TTS_MODEL = "Qwen/Qwen3-TTS-12Hz-1.7B"
+# Models and voice are hard-coded in src/index.ts (no overrides).
 
 # Secrets to set via `wrangler secret put`:
 #   TOGETHER_API_KEY      — Together AI API key (required)
-#   TOGETHER_TTS_VOICE    — single TTS voice id used across all languages (e.g. the Orpheus/Cartesia voice)

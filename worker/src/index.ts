@@ -10,16 +10,11 @@
  *
  * Secrets (wrangler secret put):
  *   TOGETHER_API_KEY
- * Optional overrides ([vars] or secret): TOGETHER_ASR_MODEL, TOGETHER_LLM_MODEL,
- *   TOGETHER_TTS_MODEL, TOGETHER_TTS_VOICE, TOGETHER_TTS_SAMPLE_RATE
+ * Models and voice are fixed in code (no env/var override); changing them requires a deploy.
  */
 
 export interface Env {
   TOGETHER_API_KEY: string;
-  TOGETHER_ASR_MODEL?: string;
-  TOGETHER_LLM_MODEL?: string;
-  TOGETHER_TTS_MODEL?: string;
-  TOGETHER_TTS_VOICE?: string;
 }
 
 const ALLOWED_ORIGINS = [
@@ -36,7 +31,7 @@ const DEFAULT_ASR = "openai/whisper-large-v3";
 const DEFAULT_LLM = "MiniMaxAI/MiniMax-M3.1-Flash";
 const DEFAULT_TTS = "Qwen/Qwen3-TTS-12Hz-1.7B"; // cross-lingual same-voice (ono_anna)
 
-// Default single voice per model when TOGETHER_TTS_VOICE isn't set. Qwen3-TTS keeps the same voice across
+// Single voice per model. Qwen3-TTS keeps the same voice across
 // its supported languages, so ONE voice id preserves the tutor's timbre everywhere.
 const DEFAULT_VOICE_BY_MODEL: Record<string, string> = {
   "Qwen/Qwen3-TTS-12Hz-1.7B": "ono_anna",
@@ -104,21 +99,54 @@ const MIME_BY_EXT: Record<string, string> = {
   webm: "audio/webm",
 };
 
+// Used when Whisper is down (5xx / timeout). Parakeet v3 covers English plus ~25
+// European languages (incl. es/fr/de/it/pt/ru) but not zh/ja/ko.
+const FALLBACK_ASR = "nvidia/parakeet-tdt-0.6b-v3";
+// Tutor clips are short; Whisper normally answers in 1-2s, so 5s means it is down.
+const ASR_TIMEOUT_MS = 5000;
+// After Whisper fails, skip it for this long, then try again.
+const WHISPER_SKIP_AFTER_FAILURE_MS = 2 * 60 * 1000;
+// Per-instance memory (workers.dev has no shared cache), so each instance learns on its own.
+let whisperDownUntil = 0;
+
+class AsrError extends Error {
+  constructor(message: string, readonly retryable: boolean) {
+    super(message);
+  }
+}
+
 async function togetherTranscribe(env: Env, audioBase64: string, ext: string): Promise<string> {
-  const model = env.TOGETHER_ASR_MODEL || DEFAULT_ASR;
-  const safeExt = MIME_BY_EXT[ext] ? ext : "wav";
   const bytes = Uint8Array.from(atob(audioBase64), (c) => c.charCodeAt(0));
+  if (Date.now() < whisperDownUntil) return await transcribeWith(env, FALLBACK_ASR, bytes, ext);
+  try {
+    return await transcribeWith(env, DEFAULT_ASR, bytes, ext, ASR_TIMEOUT_MS);
+  } catch (err) {
+    if (!(err instanceof AsrError) || !err.retryable) throw err;
+    whisperDownUntil = Date.now() + WHISPER_SKIP_AFTER_FAILURE_MS;
+    console.log(`[tutor] asr primary failed, falling back to ${FALLBACK_ASR}: ${err.message}`);
+    return await transcribeWith(env, FALLBACK_ASR, bytes, ext);
+  }
+}
+
+async function transcribeWith(env: Env, model: string, bytes: Uint8Array, ext: string, timeoutMs?: number): Promise<string> {
+  const safeExt = MIME_BY_EXT[ext] ? ext : "wav";
   const form = new FormData();
   form.append("file", new Blob([bytes], { type: MIME_BY_EXT[safeExt] }), `audio.${safeExt}`);
   form.append("model", model);
   // Together's `language` param defaults to "en", which TRANSLATES other languages to English.
   // "auto" transcribes in the spoken language instead (no forced translation).
   form.append("language", "auto");
-  const res = await fetch(`${AUDIO_BASE}/transcriptions`, {
-    method: "POST",
-    headers: { Authorization: `Bearer ${env.TOGETHER_API_KEY}` },
-    body: form,
-  });
+  let res: Response;
+  try {
+    res = await fetch(`${AUDIO_BASE}/transcriptions`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${env.TOGETHER_API_KEY}` },
+      body: form,
+      signal: timeoutMs ? AbortSignal.timeout(timeoutMs) : undefined,
+    });
+  } catch (err) {
+    throw new AsrError(`ASR ${model} request failed: ${(err as Error).message}`, true);
+  }
   const raw = await res.text();
   let data: { text?: string; error?: { message?: string } } | null = null;
   try {
@@ -128,7 +156,10 @@ async function togetherTranscribe(env: Env, audioBase64: string, ext: string): P
   }
   if (!res.ok || !data?.text) {
     const errMsg = data?.error?.message || raw.slice(0, 300);
-    throw new Error(`ASR ${model} HTTP ${res.status}: ${errMsg || "(empty body)"}`);
+    throw new AsrError(
+      `ASR ${model} HTTP ${res.status}: ${errMsg || "(empty body)"}`,
+      res.status >= 500 || res.status === 429
+    );
   }
   return data.text.trim();
 }
@@ -141,7 +172,7 @@ async function togetherBrain(
   history: { role: string; text: string }[],
   passage?: string
 ): Promise<{ correction: string; segments: Segment[] }> {
-  const model = env.TOGETHER_LLM_MODEL || DEFAULT_LLM;
+  const model = DEFAULT_LLM;
   const langLabel = nativeLang && NATIVE_LANGS.has(nativeLang) ? nativeLang : "en";
 
   const system = passage
@@ -260,7 +291,7 @@ async function togetherSpeechPerSegment(
   segment: Segment,
   speed: number
 ): Promise<{ bytes?: Uint8Array; error?: string }> {
-  const model = env.TOGETHER_TTS_MODEL || DEFAULT_TTS;
+  const model = DEFAULT_TTS;
   const sampleRate = 24000;
   try {
     // Qwen3-TTS accepts an explicit `language` tag (only pass supported langs; otherwise let it infer).
@@ -269,7 +300,7 @@ async function togetherSpeechPerSegment(
       model,
       input: segment.text,
       // Same single voice regardless of segment.lang; Qwen keeps the same timbre across languages.
-      voice: env.TOGETHER_TTS_VOICE || defaultVoiceFor(model),
+      voice: defaultVoiceFor(model),
       response_format: "wav",
       sample_rate: sampleRate,
       speed,
