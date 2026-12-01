@@ -52,6 +52,13 @@ const NATIVE_LANGS = new Set([
   "ms", "nl", "no", "pl", "pt", "ru", "sv", "sw", "tr", "zh", "en",
 ]);
 
+// Full names, so the LLM writes in the language instead of just tagging English text with a code.
+const LANG_NAMES: Record<string, string> = {
+  ar: "Arabic", da: "Danish", de: "German", el: "Greek", es: "Spanish", fi: "Finnish", fr: "French", he: "Hebrew",
+  hi: "Hindi", it: "Italian", ja: "Japanese", ko: "Korean", ms: "Malay", nl: "Dutch", no: "Norwegian", pl: "Polish",
+  pt: "Portuguese", ru: "Russian", sv: "Swedish", sw: "Swahili", tr: "Turkish", zh: "Chinese", en: "English",
+};
+
 type Segment = { text: string; lang: string };
 interface TutorRequest {
   mode?: string;
@@ -175,6 +182,19 @@ async function togetherBrain(
   const model = DEFAULT_LLM;
   const langLabel = nativeLang && NATIVE_LANGS.has(nativeLang) ? nativeLang : "en";
 
+  // When the learner is lost, English-first replies just lose them again: switch to their language.
+  const lostRule =
+    "IMPORTANT EXCEPTION: if the learner says they don't know, don't understand, didn't catch what was said, asks " +
+    "for help, or answers in their native language instead of English, reply PRIMARILY in " +
+    (LANG_NAMES[langLabel] || langLabel) +
+    " (lang code \"" +
+    langLabel +
+    "\"): calmly explain what was said or asked in simple words, WRITTEN IN THAT LANGUAGE (translate it; never put " +
+    "English words in a segment tagged with their language; this overrides 'speak mostly English' above) (lang=\"" +
+    langLabel +
+    "\"). Then end with ONE very short, easy English sentence for them to try (lang=\"en\"). Never answer a confused " +
+    "learner mostly in English. Once they understand and reply in English again, go back to mostly English. ";
+
   const system = passage
     ? // READ-ALONG comprehension mode: judge whether the learner understood the passage's meaning.
       "You are a warm, patient English tutor doing a READ-ALONG lesson. The learner (native \"" +
@@ -185,6 +205,7 @@ async function togetherBrain(
       "Speak mostly English; if they clearly struggled, add ONE short native-language clue in \"" +
       langLabel +
       "\" to help them. " +
+      lostRule +
       'Return STRICT JSON only (no markdown): {"correction": string, "segments": [{"text": string, "lang": string}]}. ' +
       '"correction" is a short written fix (empty if fine). "segments" are what you SAY OUT LOUD in order; ' +
       'mostly lang="en", at most one short native-language clue (lang="' +
@@ -196,6 +217,7 @@ async function togetherBrain(
       "\" speaker learn English, the way a real human tutor would. TEACH AND SPEAK MOSTLY ENGLISH and correct " +
       "their English, but occasionally drop in ONE SHORT native-language clue to help them understand — never " +
       "over-explain in the native language, because the learner is here to PRACTICE ENGLISH. " +
+      lostRule +
       'Return STRICT JSON only (no markdown): {"correction": string, "segments": [{"text": string, "lang": string}]}. ' +
       '"correction" is a short fix of what they said (empty string if natural). "segments" are what you SAY OUT ' +
       "LOUD in order; most are English (lang=en), with at most one short native-language clue per reply (lang=" +
@@ -212,7 +234,11 @@ async function togetherBrain(
     }
   }
   const userContent = passage
-    ? `Passage: "${passage}"\n\nThe learner's answer to "what did you understand?": "${original}"`
+    ? `Passage: "${passage}"\n\nThe learner's answer to "what did you understand?": "${original}"` +
+      (langLabel !== "en"
+        ? `\n\n(If this answer shows they did not understand, explain the passage mainly in ${LANG_NAMES[langLabel] || langLabel}, ` +
+          `writing those sentences in ${LANG_NAMES[langLabel] || langLabel} words, then add one short English sentence.)`
+        : "")
     : mode === "text"
       ? original
       : `The learner said: "${original}". Correct it and keep the conversation going.`;
