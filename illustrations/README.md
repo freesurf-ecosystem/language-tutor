@@ -3,8 +3,8 @@
 Hand-drawn, animated illustrations that act out each read-along sentence, timed to the
 sentence's aligned word timestamps (the same `words[]` the app already uses for highlighting).
 
-**Status (2026-11-26):** *The Fox and the Grapes* (6 sentences) is illustrated and wired into the
-tutor app's reader. The other stories need their characters drawn first.
+**Status (2026-11-30):** *The Fox and the Grapes* (6 sentences) and *The Tortoise and the Hare* (8 sentences)
+are illustrated and wired into the tutor app's reader. *The Boy Who Cried Wolf* still needs its characters drawn.
 
 ## Layout
 
@@ -12,8 +12,10 @@ tutor app's reader. The other stories need their characters drawn first.
 scenes/                       SOURCE OF TRUTH
   sketch.js                   drawing kit: fox, trees, sun, trellis, grapes, bubbles; walk/jump/look helpers
   fox.js                      one scene per sentence of "The Fox and the Grapes" (window.SCENES.fox)
+  hare.js                     one scene per sentence of "The Tortoise and the Hare" (window.SCENES.hare)
   panel.js                    in-app host: loadScene(story, index, words, end) + seekScene(t)
 fox-and-the-grapes/           HyperFrames preview project (all sentences back to back; optional MP4)
+tortoise-and-the-hare/        same for the hare story (build script keeps assets/ in sync)
 ```
 
 ## In the app (built 2026-11-26)
@@ -40,3 +42,9 @@ The panel's viewBox is `-20 420 1000 600` (wide). Keep scene action inside x 0-9
 1. Add characters/props to `scenes/sketch.js`, then write `scenes/<storyId>.js` with one scene per sentence keyed to `w("word")`.
 2. Add the id to `STORIES` in `tutor-app/scripts/build-illustrations.mjs` and run `npm run illustrations`.
 3. Optional: preview all sentences in HyperFrames (copy the story's audio + timings like `fox-and-the-grapes/`).
+
+## Gotcha (learned on the hare story)
+Don't animate `x`/`y`/`scale` on a `<g>` that has a `transform="translate(...)"` attribute. GSAP reads that
+transform and replaces it, so the drawing jumps. Put anything you move inside a plain wrapper `<g>`
+(see `wrap()` in hare.js). For a new pose, it's often cleaner to draw a second limb and swap opacity than to
+rotate the existing one (see the hare's `point` arm).

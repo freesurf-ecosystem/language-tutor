@@ -10,7 +10,7 @@ import { fileURLToPath } from "node:url";
 const here = dirname(fileURLToPath(import.meta.url));
 const app = join(here, "..");
 const scenesDir = join(app, "..", "illustrations", "scenes");
-const STORIES = ["fox"]; // story ids (match tutor-app/src/data/story.ts) that have scene files
+const STORIES = ["fox", "hare"]; // story ids (match tutor-app/src/data/story.ts) that have scene files
 
 const read = (p) => readFileSync(p, "utf8");
 const gsap = read(join(app, "node_modules", "gsap", "dist", "gsap.min.js"));
@@ -32,7 +32,10 @@ writeFileSync(join(outDir, "sceneHtml.ts"),
   `export const ILLUSTRATED_STORIES: string[] = ${JSON.stringify(STORIES)};\n`);
 
 // keep the HyperFrames preview project in sync
-const hf = join(app, "..", "illustrations", "fox-and-the-grapes", "assets");
-if (existsSync(hf)) { copyFileSync(join(scenesDir, "sketch.js"), join(hf, "sketch.js")); copyFileSync(join(scenesDir, "fox.js"), join(hf, "fox.js")); }
+const PREVIEWS = { fox: "fox-and-the-grapes", hare: "tortoise-and-the-hare" };
+for (const [id, dir] of Object.entries(PREVIEWS)) {
+  const hf = join(app, "..", "illustrations", dir, "assets");
+  if (existsSync(hf)) { copyFileSync(join(scenesDir, "sketch.js"), join(hf, "sketch.js")); copyFileSync(join(scenesDir, `${id}.js`), join(hf, `${id}.js`)); }
+}
 
 console.log(`sceneHtml.ts: ${(html.length / 1024).toFixed(0)} KB, stories: ${STORIES.join(", ")}`);

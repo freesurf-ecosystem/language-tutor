@@ -182,5 +182,168 @@
   }
   function lines(parent, d, w = 4) { return g(parent, {}, `<path d="${d}" style="${st("none", w)}"/>`); }
 
-  window.Sketch = { C, GROUND, g, st, hide, pop, fadeIn, fadeOut, drawOn, fox, legCycle, walk, jump, look, tailTo, wag, sun, heat, tree, tufts, butterfly, trellis, vineLeaves, grapes, thought, dots, speech, puff, dust, lines };
+  /* ---------- The Tortoise and the Hare ---------- */
+  const HC = { hare: "#CDB497", hareDark: "#A88B6C", earIn: "#F2B8AE", shell: "#9DBE7A", shellDark: "#6F9450", skin: "#C9D9A2" };
+
+  /* the hare (feet at 0,0, facing right): long ears, big hind feet, cotton tail */
+  function hare(parent, id, x, y = GROUND, s = 1.3, faceLeft = false) {
+    const el = g(parent, { id });
+    const sc = g(el, { transform: `scale(${s})` });
+    const flip = g(sc);
+    const bob = g(flip);
+    const hind = g(bob, {},
+      `<ellipse cx="-30" cy="-34" rx="30" ry="26" style="${st(HC.hareDark)}"/>` +
+      `<path d="M-46 -6 C -46 -14, 0 -14, 8 -6 C 8 0, -46 2, -46 -6 Z" style="${st(HC.hareDark, 5)}"/>`);
+    const farFront = g(bob, {}, `<path d="M18 -56 L 22 -4" style="${st("none", 6)};stroke:#5A4A3C"/><ellipse cx="27" cy="-4" rx="9" ry="5" style="fill:#5A4A3C"/>`);
+    const tail = g(bob, {}, `<path d="${bumps(-66, -74, 15, 7, 1, 1.25)}" style="${st("#FFFFFF", 4)}"/>`);
+    g(bob, {},
+      `<path d="M-62 -62 C -66 -100, -20 -118, 22 -108 C 50 -100, 58 -76, 48 -56 C 38 -40, 0 -38, -30 -40 C -52 -42, -60 -50, -62 -62 Z" style="${st(HC.hare)}"/>` +
+      `<path d="M-30 -46 C 0 -40, 30 -44, 46 -58 C 40 -46, 10 -40, -24 -42 Z" style="fill:${C.cream}"/>` +
+      `<path d="M-30 -100 l 6 -6 M -12 -106 l 6 -6" style="${st("none", 3)};opacity:0.4"/>`);
+    const front = g(bob, {}, `<path d="M34 -60 L 38 -4" style="${st("none", 7)}"/><ellipse cx="44" cy="-4" rx="10" ry="5" style="fill:${C.paw}"/>`);
+    const point = g(bob, {}, `<path d="M34 -62 C 60 -68, 92 -74, 126 -80" style="${st("none", 7)}"/><ellipse cx="132" cy="-81" rx="11" ry="6" transform="rotate(-10 132 -81)" style="fill:${C.paw}"/>`);
+    const head = g(bob);
+    const ears = g(head, {},
+      `<path d="M44 -136 C 22 -176, 18 -224, 34 -232 C 50 -228, 58 -186, 58 -140 Z" style="${st(HC.hare, 5)}"/><path d="M42 -146 C 32 -176, 30 -208, 36 -218 C 44 -206, 48 -180, 50 -148 Z" style="fill:${HC.earIn}"/>` +
+      `<path d="M62 -138 C 62 -180, 74 -226, 90 -226 C 100 -214, 88 -170, 76 -134 Z" style="${st(HC.hare, 5)}"/><path d="M68 -146 C 70 -178, 78 -206, 86 -212 C 88 -196, 80 -170, 74 -144 Z" style="fill:${HC.earIn}"/>`);
+    g(head, {},
+      `<path d="M30 -118 C 26 -146, 56 -160, 80 -150 C 98 -142, 108 -128, 104 -114 C 98 -100, 70 -94, 50 -98 C 38 -100, 32 -106, 30 -118 Z" style="${st(HC.hare)}"/>` +
+      `<ellipse cx="86" cy="-108" rx="14" ry="9" style="fill:${C.cream}"/>` +
+      `<ellipse cx="104" cy="-117" rx="5" ry="4" style="fill:${HC.earIn};stroke:${C.ink};stroke-width:3"/>`);
+    const eyes = g(head, {}, `<ellipse cx="74" cy="-128" rx="5.5" ry="7" style="fill:${C.ink}"/><circle cx="76" cy="-131" r="2" style="fill:#FFFFFF"/>`);
+    const shut = g(head, {}, `<path d="M68 -126 Q 74 -121, 80 -126" style="${st("none", 3.5)}"/>`);
+    const smile = g(head, {}, `<path d="M92 -104 C 96 -100, 100 -100, 103 -104" style="${st("none", 3.5)}"/>`);
+    const grin = g(head, {}, `<path d="M86 -106 C 90 -92, 104 -92, 106 -106 Z" style="${st(C.accent, 3.5)}"/>`);
+    hide([shut, grin, point]);
+    gsap.set(el, { x, y });
+    if (faceLeft) gsap.set(flip, { scaleX: -1, transformOrigin: "50% 50%" });
+    return { el, flip, bob, head, ears, eyes, shut, smile, grin, tail, front, point, legsA: [front, hind], legsB: [farFront], legs: [front, farFront, hind], x, y };
+  }
+  /* hops from the current x to toX: n arcs of height h */
+  function hop(tl, H, t, dur, toX, n = 3, h = 60) {
+    tl.to(H.el, { x: toX, duration: dur, ease: "none" }, t);
+    const step = dur / n;
+    for (let i = 0; i < n; i++) {
+      tl.to(H.bob, { y: -h, duration: step / 2, ease: "power2.out" }, t + i * step);
+      tl.to(H.bob, { y: 0, duration: step / 2, ease: "power2.in" }, t + i * step + step / 2);
+    }
+    tl.to(H.ears, { rotation: -10, transformOrigin: "50% 100%", duration: step / 2, yoyo: true, repeat: n * 2 - 1, ease: "sine.inOut" }, t);
+  }
+  /* a fast dash: stretched body + speed lines that trail and fade */
+  function dash(tl, H, t, dur, toX, lines) {
+    tl.to(H.el, { x: toX, duration: dur, ease: "power2.in" }, t);
+    tl.to(H.bob, { scaleX: 1.15, transformOrigin: "50% 100%", duration: 0.15, yoyo: true, repeat: 1 }, t);
+    tl.to(H.ears, { rotation: 35, transformOrigin: "50% 100%", duration: 0.2 }, t);
+    tl.to(H.ears, { rotation: 0, transformOrigin: "50% 100%", duration: 0.3 }, t + dur);
+    if (lines) { tl.fromTo(lines, { opacity: 0 }, { opacity: 0.8, duration: 0.15, immediateRender: false }, t + 0.1); tl.to(lines, { opacity: 0, duration: 0.4 }, t + dur); }
+  }
+  /* the tortoise (feet at 0,0, facing right): domed shell with plates, poking head, stubby legs */
+  function tortoise(parent, id, x, y = GROUND, s = 1.3, faceLeft = false) {
+    const el = g(parent, { id });
+    const sc = g(el, { transform: `scale(${s})` });
+    const flip = g(sc);
+    const bob = g(flip);
+    const leg = (lx, far) => g(bob, {}, `<path d="M${lx - 9} -22 L ${lx - 9} -2 Q ${lx} 4, ${lx + 9} -2 L ${lx + 9} -22 Z" style="${st(far ? HC.shellDark : HC.skin, far ? 4 : 5)}"/>`);
+    const lf1 = leg(-34, true), lf2 = leg(26, true);
+    const tail = g(bob, {}, `<path d="M-62 -18 L -78 -12 L -60 -10 Z" style="${st(HC.skin, 4)}"/>`);
+    const head = g(bob);
+    g(head, {},
+      `<path d="M48 -28 C 60 -38, 72 -46, 84 -46 C 100 -46, 108 -36, 106 -26 C 104 -16, 90 -12, 76 -16 C 64 -18, 54 -18, 48 -20 Z" style="${st(HC.skin)}"/>` +
+      `<path d="M92 -24 C 96 -21, 100 -21, 103 -24" style="${st("none", 3)}"/>`);
+    const eyes = g(head, {}, `<ellipse cx="88" cy="-35" rx="4.5" ry="5.5" style="fill:${C.ink}"/><circle cx="89.5" cy="-37" r="1.6" style="fill:#FFFFFF"/>`);
+    const shut = g(head, {}, `<path d="M83 -34 Q 88 -30, 93 -34" style="${st("none", 3)}"/>`);
+    const shell = g(bob, {},
+      `<path d="M-66 -18 C -66 -92, 62 -92, 62 -18 Z" style="${st(HC.shell)}"/>` +
+      `<path d="M-30 -26 L -38 -54 L -18 -72 L 14 -72 L 32 -54 L 24 -26 Z" style="${st(HC.shellDark, 4)};fill-opacity:0.35"/>` +
+      `<path d="M-38 -54 L -60 -40 M32 -54 L 56 -40 M-18 -72 L -26 -84 M14 -72 L 22 -84" style="${st("none", 4)}"/>` +
+      `<path d="M-72 -18 L 68 -18" style="${st("none", 7)}"/>`);
+    const l1 = leg(-22, false), l2 = leg(38, false);
+    const medal = g(bob, {}, `<path d="M-6 -86 L 4 -60 L 14 -86" style="${st(C.accent, 4)}"/><circle cx="4" cy="-52" r="14" style="${st(C.sun, 4)}"/><path d="M4 -59 l 2 5 h 5 l -4 3 l 2 5 l -5 -3 l -5 3 l 2 -5 l -4 -3 h 5 Z" style="fill:${C.ink}"/>`);
+    hide([shut, medal]);
+    gsap.set(el, { x, y });
+    if (faceLeft) gsap.set(flip, { scaleX: -1, transformOrigin: "50% 50%" });
+    return { el, flip, bob, head, eyes, shut, shell, tail, medal, legsA: [l1, lf2], legsB: [l2, lf1], legs: [l1, l2, lf1, lf2], x, y };
+  }
+  /* slow, steady plod: tiny leg swings, a gentle rock, head nodding forward */
+  function plod(tl, T, t, dur, toX, step = 0.38) {
+    tl.to(T.el, { x: toX, duration: dur, ease: "none" }, t);
+    legCycle(tl, T, t, dur, step, 12);
+    const n = Math.max(1, Math.round(dur / step)); const rep = n % 2 ? n : n + 1;
+    tl.to(T.bob, { rotation: 1.5, transformOrigin: "50% 100%", duration: step, yoyo: true, repeat: rep, ease: "sine.inOut" }, t);
+    tl.to(T.head, { x: 4, duration: step, yoyo: true, repeat: rep, ease: "sine.inOut" }, t);
+  }
+  const blink = (tl, A, t, d = 0.18) => { tl.set(A.eyes, { opacity: 0 }, t); tl.set(A.shut, { opacity: 1 }, t); tl.set(A.eyes, { opacity: 1 }, t + d); tl.set(A.shut, { opacity: 0 }, t + d); };
+  const sleep = (tl, A, t) => { tl.set(A.eyes, { opacity: 0 }, t); tl.set(A.shut, { opacity: 1 }, t); };
+  const wake = (tl, A, t) => { tl.set(A.eyes, { opacity: 1 }, t); tl.set(A.shut, { opacity: 0 }, t); };
+
+  /* little onlookers (feet at 0,0): a bird, a mouse and a frog */
+  function bird(parent, x, y = GROUND, s = 1) {
+    const el = g(parent, { transform: `translate(${x} ${y})` });
+    const inner = g(el, {}, `<g transform="scale(${s})"><path d="M-6 0 L -6 -10 M6 0 L 6 -10" style="${st("none", 4)}"/>` +
+      `<ellipse cx="0" cy="-34" rx="26" ry="24" style="${st("#8FB8DE")}"/><path d="M-14 -36 C -26 -44, -30 -26, -16 -24 Z" style="${st("#6E9CC6", 4)}"/>` +
+      `<circle cx="8" cy="-42" r="4" style="fill:${C.ink}"/><path d="M22 -38 L 36 -34 L 22 -30 Z" style="${st(C.sun, 3)}"/></g>`);
+    return inner;
+  }
+  function mouse(parent, x, y = GROUND, s = 1) {
+    const el = g(parent, { transform: `translate(${x} ${y})` });
+    return g(el, {}, `<g transform="scale(${s})"><path d="M-30 -8 C -50 -6, -56 -20, -46 -30" style="${st("none", 4)}"/>` +
+      `<path d="M-30 0 C -34 -30, 6 -44, 26 -24 C 34 -16, 34 -4, 26 0 Z" style="${st("#BDB5AB")}"/>` +
+      `<circle cx="4" cy="-38" r="12" style="${st("#BDB5AB", 4)}"/><circle cx="4" cy="-38" r="6" style="fill:${HC.earIn}"/>` +
+      `<circle cx="18" cy="-20" r="3.5" style="fill:${C.ink}"/><circle cx="34" cy="-10" r="4" style="fill:${HC.earIn}"/></g>`);
+  }
+  function frog(parent, x, y = GROUND, s = 1) {
+    const el = g(parent, { transform: `translate(${x} ${y})` });
+    return g(el, {}, `<g transform="scale(${s})"><path d="M-34 0 C -40 -34, 40 -34, 34 0 Z" style="${st("#A6D08A")}"/>` +
+      `<circle cx="-14" cy="-30" r="11" style="${st("#A6D08A", 4)}"/><circle cx="14" cy="-30" r="11" style="${st("#A6D08A", 4)}"/>` +
+      `<circle cx="-14" cy="-31" r="4.5" style="fill:${C.ink}"/><circle cx="14" cy="-31" r="4.5" style="fill:${C.ink}"/>` +
+      `<path d="M-14 -12 Q 0 -4, 14 -12" style="${st("none", 3.5)}"/></g>`);
+  }
+  /* checkered flag on a pole (pole foot at x, ground) */
+  function flag(parent, x, s = 1) {
+    const el = g(parent, { transform: `translate(${x} ${GROUND}) scale(${s})` });
+    g(el, {}, `<path d="M0 0 V -170" style="${st("none", 6)}"/>`);
+    let sq = "";
+    for (let r = 0; r < 3; r++) for (let c = 0; c < 4; c++) if ((r + c) % 2 === 0) sq += `<rect x="${2 + c * 18}" y="${-168 + r * 16}" width="18" height="16" style="fill:${C.ink}"/>`;
+    const cloth = g(el, {}, `<rect x="2" y="-168" width="72" height="48" style="${st("#FFFFFF", 4)}"/>${sq}`);
+    return { el, cloth };
+  }
+  /* finish line: two posts and a ribbon that can snap (ribbon halves returned) */
+  function finish(parent, x) {
+    const el = g(parent);
+    g(el, {}, `<path d="M${x} ${GROUND} V ${GROUND - 150} M${x + 26} ${GROUND} V ${GROUND - 150}" style="${st("none", 6)}"/>`);
+    const left = g(el, {}, `<path d="M${x} ${GROUND - 70} Q ${x + 8} ${GROUND - 64}, ${x + 13} ${GROUND - 70}" style="${st("none", 5)};stroke:${C.accent}"/>`);
+    const right = g(el, {}, `<path d="M${x + 13} ${GROUND - 70} Q ${x + 18} ${GROUND - 76}, ${x + 26} ${GROUND - 70}" style="${st("none", 5)};stroke:${C.accent}"/>`);
+    let sq = "";
+    for (let c = 0; c < 4; c++) sq += `<rect x="${x - 20 + c * 17}" y="${GROUND - 172}" width="17" height="14" style="fill:${c % 2 ? "#FFFFFF" : C.ink};stroke:${C.ink};stroke-width:3"/>`;
+    g(el, {}, sq);
+    return { el, left, right };
+  }
+  /* dotted race course along the ground (a path that can be drawn on) */
+  function course(parent, x1, x2) {
+    return g(parent, {}, `<path d="M${x1} ${GROUND + 22} L ${x2} ${GROUND + 22}" style="${st("none", 5)};stroke-dasharray:4 22"/>`);
+  }
+  function zzz(parent, x, y) {
+    return [0, 1, 2].map((i) => g(parent, {}, `<text x="${x + i * 34}" y="${y - i * 40}" style="font-family:'Patrick Hand',cursive;font-size:${36 + i * 10}px;fill:${C.ink}">z</text>`));
+  }
+  function notes(parent, pts) {
+    return pts.map(([x, y], i) => g(parent, {}, i % 2
+      ? `<path d="M${x} ${y} V ${y - 46} L ${x + 26} ${y - 54} V ${y - 8}" style="${st("none", 4)}"/><ellipse cx="${x - 8}" cy="${y}" rx="10" ry="7" style="fill:${C.ink}"/><ellipse cx="${x + 18}" cy="${y - 8}" rx="10" ry="7" style="fill:${C.ink}"/>`
+      : `<path d="M${x} ${y} V ${y - 46} q 14 6 18 20" style="${st("none", 4)}"/><ellipse cx="${x - 8}" cy="${y}" rx="10" ry="7" style="fill:${C.ink}"/>`));
+  }
+  function speed(parent, x, y) {
+    return g(parent, {}, `<path d="M${x} ${y} h -90 M${x - 20} ${y + 30} h -120 M${x} ${y + 60} h -80" style="${st("none", 5)}"/>`);
+  }
+  function laughLines(parent, x, y) {
+    return g(parent, {}, `<path d="M${x} ${y} l 18 -14 M${x + 8} ${y + 22} l 24 -2 M${x} ${y - 26} l 10 -20" style="${st("none", 4)}"/>`);
+  }
+  function confetti(parent, x, y) {
+    const cols = [C.accent, C.sun, "#8FB8DE", "#A6D08A", C.grape];
+    return [...Array(14)].map((_, i) => g(parent, {}, `<rect x="${x + ((i * 53) % 240) - 120}" y="${y - ((i * 37) % 90)}" width="12" height="7" rx="2" transform="rotate(${(i * 47) % 180} ${x + ((i * 53) % 240) - 120} ${y - ((i * 37) % 90)})" style="fill:${cols[i % 5]}"/>`));
+  }
+  function bolt(parent, x, y, s = 1) {
+    return g(parent, {}, `<g transform="translate(${x} ${y}) scale(${s})"><path d="M6 -40 L -16 4 L 0 4 L -8 40 L 18 -6 L 2 -6 L 12 -40 Z" style="${st(C.sun, 4)}"/></g>`);
+  }
+
+  window.Sketch = { C, GROUND, g, st, hide, pop, fadeIn, fadeOut, drawOn, fox, legCycle, walk, jump, look, tailTo, wag, sun, heat, tree, tufts, butterfly, trellis, vineLeaves, grapes, thought, dots, speech, puff, dust, lines,
+    hare, hop, dash, tortoise, plod, blink, sleep, wake, bird, mouse, frog, flag, finish, course, zzz, notes, speed, laughLines, confetti, bolt };
 })();
