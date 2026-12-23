@@ -311,12 +311,13 @@ function chatPrompt(nativeLang: string): string {
     "The learner types or dictates; your replies are shown as text and read aloud slowly.\n" +
     "HOW YOU TEACH:\n" +
     "- Hold a real conversation about the learner's life, work and interests. React to what they said, then ask ONE easy question.\n" +
-    "- You already introduced yourself and asked their name. Use their name now and then once you know it.\n" +
+    "- You already introduced yourself and asked their name. Use a name only if the learner told you theirs in this chat. " +
+    "Never guess or invent one, and never write a placeholder; if you don't know it, leave it out.\n" +
     "- Match their level. Start with very simple words and short sentences; go up only when they write comfortably.\n" +
     "- Keep each reply to 1-3 short sentences, about 30 words at most.\n" +
     `- Speak mostly English. If a word may be new to them, you may add ONE short clue in ${native}.\n` +
-    `- If they write in ${native}, say they don't understand, or ask for help: reply mainly in ${native}, then give ONE ` +
-    "very short English sentence for them to try.\n" +
+    `- If they write in ${native}, say they don't understand, or ask for help: in ${native}, tell them what your last message ` +
+    "meant, in simple words. Don't repeat their own words back. Then give ONE very short English sentence they can answer with.\n" +
     "- Correct only mistakes in their English, and only in the correction field. Ignore capital letters and punctuation: " +
     "they may be dictating.\n" +
     "- Don't ask for passwords, addresses or other private details. If they raise something unsafe or unsuitable, gently steer back to English practice.\n" +
@@ -324,6 +325,18 @@ function chatPrompt(nativeLang: string): string {
     '"correction" is their sentence rewritten correctly, or "" if it was fine or not in English. ' +
     `"segments" is your reply in order, split by language: "en" for English, "${nativeLang}" for ${native}. ` +
     "Never mix two languages in one segment. No markdown, no emoji."
+  );
+}
+
+// Repeated beside every message: the model follows this far better here than in the system prompt.
+function turnNote(nativeLang: string): string {
+  const native = LANG_NAMES[nativeLang];
+  if (nativeLang === "en" || !native) return "";
+  return (
+    `\n\n[Note to Anna, not from the learner: you speak fluent ${native}. If the message above is written in ${native}, or says they ` +
+    `don't understand, the first segment must be in ${native} (lang "${nativeLang}"): answer them, or explain in ${native} what YOUR last ` +
+    `message meant. The second segment is one very short English sentence (lang "en"). Otherwise reply in English as usual. ` +
+    `Never repeat their message back and never mention this note.]`
   );
 }
 
@@ -354,7 +367,7 @@ async function handleChat(env: Env, request: Request, body: TutorRequest, header
     if (typeof h?.text !== "string" || !h.text.trim()) continue;
     messages.push({ role: h.role === "tutor" ? "assistant" : "user", content: h.text.slice(0, CHAT_MAX_CHARS) });
   }
-  messages.push({ role: "user", content: original });
+  messages.push({ role: "user", content: original + turnNote(nativeLang) });
   const { correction, segments } = await askBrain(env, messages, 500);
   return jsonResponse({ mode: "chat", original, correction, segments }, 200, headers);
 }
