@@ -30,7 +30,7 @@ type Message =
 type Mic = "off" | "starting" | "on";
 
 const KEEP_MESSAGES = 60;
-const HISTORY_SENT = 12;
+const HISTORY_SENT = 60; // the worker accepts up to this many (CHAT_MAX_HISTORY)
 const MAX_RECORDING_MS = 60_000;
 const AWAY_MS = 8 * 60 * 60 * 1000; // after this long, Anna opens with a new question
 const TYPING_MS = 28; // per character

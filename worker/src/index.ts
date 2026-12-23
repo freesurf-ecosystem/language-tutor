@@ -301,6 +301,7 @@ function cleanSegments(value: unknown): Segment[] {
 // ---------- Chat with Anna (the app's main screen) ----------
 
 const CHAT_MAX_CHARS = 1000;
+const CHAT_MAX_HISTORY = 60; // messages Anna can look back on
 const CHAT_MAX_AUDIO_B64 = 2_800_000; // about 2 MB: a minute of speech with room to spare
 const SPEAK_MAX_CHARS = 700;
 
@@ -363,7 +364,7 @@ async function handleChat(env: Env, request: Request, body: TutorRequest, header
   }
   const nativeLang = NATIVE_LANGS.has(body.native_language ?? "") ? (body.native_language as string) : "en";
   const messages = [{ role: "system", content: chatPrompt(nativeLang) }];
-  for (const h of (Array.isArray(body.history) ? body.history : []).slice(-12)) {
+  for (const h of (Array.isArray(body.history) ? body.history : []).slice(-CHAT_MAX_HISTORY)) {
     if (typeof h?.text !== "string" || !h.text.trim()) continue;
     messages.push({ role: h.role === "tutor" ? "assistant" : "user", content: h.text.slice(0, CHAT_MAX_CHARS) });
   }
