@@ -8,3 +8,12 @@ ENVIRONMENT = "production"
 
 # Secrets to set via `wrangler secret put`:
 #   TOGETHER_API_KEY      — Together AI API key (required)
+
+# Daily usage limits and consent records (src/usage.ts)
+[[durable_objects.bindings]]
+name = "LEDGERS"
+class_name = "UsageLedger"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["UsageLedger"]
