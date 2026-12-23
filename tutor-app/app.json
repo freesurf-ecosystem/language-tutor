@@ -2,7 +2,7 @@
   "expo": {
     "name": "Slow English",
     "slug": "freesurf-english-tutor",
-    "version": "0.4.0",
+    "version": "0.5.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "automatic",
@@ -28,7 +28,7 @@
         "android.permission.INTERNET"
       ],
       "predictiveBackGestureEnabled": false,
-      "versionCode": 31,
+      "versionCode": 32,
       "blockedPermissions": [
         "android.permission.FOREGROUND_SERVICE",
         "android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK"
@@ -44,7 +44,8 @@
           "enableBackgroundPlayback": false,
           "enableBackgroundRecording": false
         }
-      ]
+      ],
+      "expo-font"
     ]
   }
 }

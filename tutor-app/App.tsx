@@ -1,12 +1,17 @@
-﻿import { useEffect, useRef, useState } from "react";
+﻿import { ReactNode, useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
+  Alert,
+  Animated,
+  BackHandler,
+  Easing,
   Linking,
   Pressable,
   ScrollView,
   StyleSheet,
   Switch,
   Text,
+  useWindowDimensions,
   View,
 } from "react-native";
 import {
@@ -19,6 +24,12 @@ import {
 import { readAsStringAsync, writeAsStringAsync, documentDirectory, EncodingType } from "expo-file-system/legacy";
 import { NATIVE_LANGUAGES } from "./src/lib/languages";
 import { t } from "./src/lib/strings";
+import { chatStrings } from "./src/lib/chatStrings";
+import { getDeviceId, load, save } from "./src/lib/store";
+import { CONSENT_VERSION, recordConsent } from "./src/lib/tutorApi";
+import { ChatScreen } from "./src/screens/ChatScreen";
+import { ConsentScreen } from "./src/screens/ConsentScreen";
+import { ACCENT, INK, LINE, SECONDARY, SURFACE } from "./src/theme";
 import { Config } from "./src/config";
 import { STORIES, QUESTION_AUDIO, Sentence, Story } from "./src/data/story";
 import { SceneView, SceneHandle, SceneWarmup } from "./src/illustrations/SceneView";
@@ -26,6 +37,8 @@ import { ILLUSTRATED_STORIES } from "./src/illustrations/sceneHtml";
 
 type Phase = "idle" | "reading" | "asking" | "listening" | "recording" | "thinking" | "speaking";
 type Screen = "reader" | "menu" | "settings";
+// Language and AI choice, saved so the learner is only asked once.
+type Profile = { lang: string | null; consent: { agreed: boolean; version: string; at: string } | null };
 
 const SUPPORT_URL = "https://freesurf.tools/support";
 const PRIVACY_URL = "https://freesurf.tools/privacy";
@@ -37,49 +50,175 @@ const DEFAULT_PREFS: ReadingPrefs = { askQuestion: true, autoNext: true };
 const PREFS_FILE = `${documentDirectory}reading-prefs.json`;
 
 export default function App() {
-  const [lang, setLang] = useState<string | null>(null);
-  const [screen, setScreen] = useState<Screen>("reader");
+  const [profile, setProfileState] = useState<Profile | null>(null); // null until loaded
+  const [askConsent, setAskConsent] = useState(false); // reopened from Settings or the chat bar
+  const [chatOpen, setChatOpen] = useState(true);
+  const [chatRun, setChatRun] = useState(0); // goes up when the learner starts a new chat
+  const [screen, setScreen] = useState<Screen>("menu");
   const [storyId, setStoryId] = useState(STORIES[0].id);
   const [prefs, setPrefsState] = useState<ReadingPrefs>(DEFAULT_PREFS);
 
   useEffect(() => {
+    load<Profile>("profile").then((p) => {
+      const lang = p?.lang && NATIVE_LANGUAGES[p.lang] ? p.lang : null;
+      setProfileState({ lang, consent: p?.consent ?? null });
+    });
     readAsStringAsync(PREFS_FILE)
       .then((raw) => setPrefsState({ ...DEFAULT_PREFS, ...JSON.parse(raw) }))
       .catch(() => {}); // first run: no file yet
   }, []);
+
+  const lang = profile?.lang ?? null;
+  const agreed = profile?.consent?.agreed ?? false;
+  const deciding = !!profile && !!lang && (!profile.consent || askConsent);
+  const chatShown = agreed && chatOpen && !deciding;
+
+  // Android back: close the chat, then step back to the stories, then leave the app.
+  useEffect(() => {
+    const sub = BackHandler.addEventListener("hardwareBackPress", () => {
+      if (!lang) return false;
+      if (deciding) {
+        if (!askConsent) return false;
+        setAskConsent(false);
+      } else if (chatShown) setChatOpen(false);
+      else if (screen !== "menu") setScreen("menu");
+      else return false;
+      return true;
+    });
+    return () => sub.remove();
+  }, [lang, deciding, askConsent, chatShown, screen]);
+
+  function setProfile(next: Profile) {
+    setProfileState(next);
+    save("profile", next);
+  }
 
   function setPrefs(next: ReadingPrefs) {
     setPrefsState(next);
     writeAsStringAsync(PREFS_FILE, JSON.stringify(next)).catch(() => {});
   }
 
-  if (!lang) {
-    return <LanguagePicker onPick={(code) => { setLang(code); setScreen("reader"); }} />;
+  function decide(agreedNow: boolean) {
+    setProfile({ lang, consent: { agreed: agreedNow, version: CONSENT_VERSION, at: new Date().toISOString() } });
+    recordConsent(agreedNow);
+    setAskConsent(false);
+    setChatOpen(agreedNow);
   }
+
+  function startNewChat() {
+    Alert.alert("Start a new chat?", "This clears your conversation with Anna.", [
+      { text: "Cancel", style: "cancel" },
+      {
+        text: "Start new chat",
+        style: "destructive",
+        onPress: async () => {
+          await save(`chat-${lang}`, []);
+          setChatRun((n) => n + 1);
+          setScreen("menu");
+          setChatOpen(true);
+        },
+      },
+    ]);
+  }
+
+  function openChat() {
+    if (agreed) setChatOpen(true);
+    else setAskConsent(true);
+  }
+
+  if (!profile) return <View style={styles.root} />;
+
+  if (!lang) {
+    return <LanguagePicker onPick={(code) => { setProfile({ ...profile, lang: code }); setScreen("menu"); setChatOpen(true); }} />;
+  }
+
+  if (deciding) return <ConsentScreen lang={lang} onDecide={decide} />;
 
   const story = STORIES.find((s) => s.id === storyId) ?? STORIES[0];
 
-  if (screen === "menu") {
-    return (
-      <MenuScreen
-        lang={lang}
-        currentStoryId={story.id}
-        onPickStory={(id) => { setStoryId(id); setScreen("reader"); }}
-        onChangeLang={() => setLang(null)}
-        onSettings={() => setScreen("settings")}
-        onBack={() => setScreen("reader")}
-      />
-    );
-  }
-
-  if (screen === "settings") {
-    return <SettingsScreen lang={lang} prefs={prefs} onPrefs={setPrefs} onBack={() => setScreen("menu")} />;
-  }
-
-  return <Reader key={story.id} lang={lang} story={story} prefs={prefs} onMenu={() => setScreen("menu")} />;
+  return (
+    <View style={styles.root}>
+      <View
+        style={styles.root}
+        accessibilityElementsHidden={chatShown}
+        importantForAccessibility={chatShown ? "no-hide-descendants" : "auto"}
+      >
+        {screen === "menu" ? (
+          <MenuScreen
+            lang={lang}
+            currentStoryId={story.id}
+            onPickStory={(id) => { setStoryId(id); setScreen("reader"); }}
+            onChangeLang={() => setProfile({ ...profile, lang: null })}
+            onSettings={() => setScreen("settings")}
+            onChat={openChat}
+          />
+        ) : screen === "settings" ? (
+          <SettingsScreen
+            lang={lang}
+            prefs={prefs}
+            aiAllowed={agreed}
+            onPrefs={setPrefs}
+            onAiConsent={() => setAskConsent(true)}
+            onNewChat={startNewChat}
+            onBack={() => setScreen("menu")}
+          />
+        ) : (
+          // The spoken question sends the learner's voice to the AI, so it needs the same agreement.
+          <Reader
+            key={story.id}
+            lang={lang}
+            story={story}
+            prefs={agreed ? prefs : { ...prefs, askQuestion: false }}
+            active={!chatShown}
+            onMenu={() => setScreen("menu")}
+            onChat={openChat}
+          />
+        )}
+      </View>
+      {agreed ? (
+        <ChatSheet open={chatShown}>
+          <ChatScreen key={`${lang}-${chatRun}`} lang={lang} open={chatShown} onMinimize={() => setChatOpen(false)} />
+        </ChatSheet>
+      ) : null}
+    </View>
+  );
 }
 
-function Reader({ lang, story, prefs, onMenu }: { lang: string; story: Story; prefs: ReadingPrefs; onMenu: () => void }) {
+/** Slides the chat over the stories, and down out of the way when minimized. */
+function ChatSheet({ open, children }: { open: boolean; children: ReactNode }) {
+  const { height } = useWindowDimensions();
+  const hidden = useRef(new Animated.Value(open ? 0 : 1)).current;
+  useEffect(() => {
+    Animated.timing(hidden, { toValue: open ? 0 : 1, duration: 280, easing: Easing.out(Easing.cubic), useNativeDriver: true }).start();
+  }, [open]);
+  const translateY = hidden.interpolate({ inputRange: [0, 1], outputRange: [0, height + 100] });
+  return (
+    <Animated.View
+      style={[StyleSheet.absoluteFill, { transform: [{ translateY }] }]}
+      pointerEvents={open ? "auto" : "none"}
+      accessibilityElementsHidden={!open}
+      importantForAccessibility={open ? "auto" : "no-hide-descendants"}
+    >
+      {children}
+    </Animated.View>
+  );
+}
+
+function Reader({
+  lang,
+  story,
+  prefs,
+  active,
+  onMenu,
+  onChat,
+}: {
+  lang: string;
+  story: Story;
+  prefs: ReadingPrefs;
+  active: boolean; // false while the chat covers the story
+  onMenu: () => void;
+  onChat: () => void;
+}) {
   const [focused, setFocused] = useState(0);
   const [phase, setPhase] = useState<Phase>("idle");
   const [activeWord, setActiveWord] = useState(-1);
@@ -125,6 +264,19 @@ function Reader({ lang, story, prefs, onMenu }: { lang: string; story: Story; pr
     player.setPlaybackRate(speed);
   }, [speed, player]);
 
+  const activeRef = useRef(active);
+  activeRef.current = active;
+  // Opening the chat stops the story, so two voices never talk at once.
+  useEffect(() => {
+    if (active) return;
+    clearNext();
+    player.pause();
+    if (recorder.isRecording) recorder.stop().catch(() => {});
+    setActiveWord(-1);
+    setStatus("");
+    setPhase("idle");
+  }, [active]);
+
   function playSentence(i: number) {
     clearNext();
     setFocused(i);
@@ -157,6 +309,7 @@ function Reader({ lang, story, prefs, onMenu }: { lang: string; story: Story; pr
       }
       await setAudioModeAsync({ allowsRecording: true, playsInSilentMode: true });
       await recorder.prepareToRecordAsync();
+      if (!activeRef.current) return;
       recorder.record();
       setPhase("recording");
     } catch (e) {
@@ -187,7 +340,7 @@ function Reader({ lang, story, prefs, onMenu }: { lang: string; story: Story; pr
     try {
       res = await fetch(url, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", "X-Device-Id": await getDeviceId() },
         body: JSON.stringify({
           mode: "voice",
           audio_base64,
@@ -204,6 +357,7 @@ function Reader({ lang, story, prefs, onMenu }: { lang: string; story: Story; pr
     }
 
     const raw = await res.text();
+    if (!activeRef.current) return; // the learner moved on to the chat
     let data: any = null;
     if (raw.trim()) {
       try { data = JSON.parse(raw); } catch {}
@@ -315,7 +469,9 @@ function Reader({ lang, story, prefs, onMenu }: { lang: string; story: Story; pr
           <Text style={styles.chevron}>‹</Text>
         </Pressable>
         <Text style={styles.headerTitle} numberOfLines={1}>{story.title}</Text>
-        <View style={styles.headerSpacer} />
+        <Pressable onPress={onChat} hitSlop={12} accessibilityRole="button" accessibilityLabel={chatStrings(lang).talk} style={styles.headerSpacer}>
+          <Text style={styles.headerChat}>💬</Text>
+        </Pressable>
       </View>
 
       {illustrated ? <SceneWarmup /> : null}
@@ -407,21 +563,19 @@ function MenuScreen({
   onPickStory,
   onChangeLang,
   onSettings,
-  onBack,
+  onChat,
 }: {
   lang: string;
   currentStoryId: string;
   onPickStory: (id: string) => void;
   onChangeLang: () => void;
   onSettings: () => void;
-  onBack: () => void;
+  onChat: () => void;
 }) {
   return (
     <View style={styles.root}>
       <View style={styles.header}>
-        <Pressable onPress={onBack} hitSlop={12}>
-          <Text style={styles.chevron}>‹</Text>
-        </Pressable>
+        <View style={styles.headerSpacer} />
         <Text style={styles.headerTitle}>Stories</Text>
         <View style={styles.headerSpacer} />
       </View>
@@ -447,11 +601,33 @@ function MenuScreen({
           <Text style={styles.menuRowText}>Settings</Text>
         </Pressable>
       </ScrollView>
+
+      <Pressable style={styles.chatBar} onPress={onChat} accessibilityRole="button">
+        <View style={styles.chatBarChevron} />
+        <Text style={styles.chatBarText}>{chatStrings(lang).talk}</Text>
+      </Pressable>
     </View>
   );
 }
 
-function SettingsScreen({ lang, prefs, onPrefs, onBack }: { lang: string; prefs: ReadingPrefs; onPrefs: (p: ReadingPrefs) => void; onBack: () => void }) {
+function SettingsScreen({
+  lang,
+  prefs,
+  aiAllowed,
+  onPrefs,
+  onAiConsent,
+  onNewChat,
+  onBack,
+}: {
+  lang: string;
+  prefs: ReadingPrefs;
+  aiAllowed: boolean;
+  onPrefs: (p: ReadingPrefs) => void;
+  onAiConsent: () => void;
+  onNewChat: () => void;
+  onBack: () => void;
+}) {
+  const asks = prefs.askQuestion && aiAllowed;
   return (
     <View style={styles.root}>
       <View style={styles.header}>
@@ -463,27 +639,37 @@ function SettingsScreen({ lang, prefs, onPrefs, onBack }: { lang: string; prefs:
       </View>
 
       <ScrollView style={styles.body} contentContainerStyle={styles.menuInner}>
+        {aiAllowed ? (
+          <>
+            <Text style={styles.sectionLabel}>CHAT</Text>
+            <Pressable style={styles.menuRow} onPress={onNewChat}>
+              <Text style={styles.menuRowText}>Start new chat</Text>
+            </Pressable>
+          </>
+        ) : null}
+
         <Text style={styles.sectionLabel}>READING</Text>
-        <View style={styles.toggleRow}>
+        <View style={[styles.toggleRow, !aiAllowed && styles.toggleRowDisabled]}>
           <View style={styles.toggleText}>
             <Text style={styles.menuRowText}>Ask “What do you think this means?”</Text>
             <Text style={styles.menuRowSub}>After each sentence the tutor asks, then listens for your answer.</Text>
           </View>
           <Switch
-            value={prefs.askQuestion}
+            value={asks}
+            disabled={!aiAllowed}
             onValueChange={(v) => onPrefs({ ...prefs, askQuestion: v })}
             trackColor={{ true: ACCENT, false: "#D9CFC3" }}
             thumbColor="#FFFFFF"
           />
         </View>
-        <View style={[styles.toggleRow, prefs.askQuestion && styles.toggleRowDisabled]}>
+        <View style={[styles.toggleRow, asks && styles.toggleRowDisabled]}>
           <View style={styles.toggleText}>
             <Text style={styles.menuRowText}>Read straight through</Text>
             <Text style={styles.menuRowSub}>With the question off, go on to the next sentence by itself.</Text>
           </View>
           <Switch
             value={prefs.autoNext}
-            disabled={prefs.askQuestion}
+            disabled={asks}
             onValueChange={(v) => onPrefs({ ...prefs, autoNext: v })}
             trackColor={{ true: ACCENT, false: "#D9CFC3" }}
             thumbColor="#FFFFFF"
@@ -491,6 +677,9 @@ function SettingsScreen({ lang, prefs, onPrefs, onBack }: { lang: string; prefs:
         </View>
 
         <Text style={styles.sectionLabel}>LEGAL</Text>
+        <Pressable style={styles.menuRow} onPress={onAiConsent}>
+          <Text style={styles.menuRowText}>{chatStrings(lang).aiHeading}: {aiAllowed ? "On" : "Off"}</Text>
+        </Pressable>
         <Pressable style={styles.menuRow} onPress={() => PRIVACY_URL && Linking.openURL(PRIVACY_URL)}>
           <Text style={styles.menuRowText}>Privacy Policy</Text>
         </Pressable>
@@ -542,11 +731,6 @@ const SENTENCE_PAD = 18; // sentenceBlock vertical padding
 const CONTROLS_H = 150; // floating orb + speed buttons (chevron sits beside the orb), kept clear of the illustration
 const CONTROLS_TUCKED_H = 56; // just the small chevron when the controls are tucked away
 
-const ACCENT = "#E56A4C";
-const INK = "#211B14";
-const SECONDARY = "#8A7C6C";
-const SURFACE = "#FFFBF5";
-
 const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: SURFACE },
   header: {
@@ -560,6 +744,10 @@ const styles = StyleSheet.create({
   chevron: { fontSize: 30, color: INK, fontWeight: "600", width: 28 },
   headerTitle: { flex: 1, textAlign: "center", fontSize: 17, fontWeight: "700", color: INK },
   headerSpacer: { width: 28 },
+  headerChat: { fontSize: 21 },
+  chatBar: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 12, backgroundColor: ACCENT, borderTopLeftRadius: 22, borderTopRightRadius: 22, paddingTop: 18, paddingBottom: 38 },
+  chatBarChevron: { width: 11, height: 11, marginTop: 5, borderLeftWidth: 3, borderTopWidth: 3, borderColor: "#fff", transform: [{ rotate: "45deg" }] },
+  chatBarText: { color: "#fff", fontSize: 17, fontWeight: "700" },
   brand: { fontSize: 11, letterSpacing: 2, fontWeight: "700", color: ACCENT },
 
   body: { flex: 1 },
@@ -615,14 +803,14 @@ const styles = StyleSheet.create({
 
   menuInner: { paddingHorizontal: 24, paddingTop: 8, paddingBottom: 40 },
   sectionLabel: { fontSize: 11, letterSpacing: 1.5, fontWeight: "700", color: SECONDARY, marginTop: 20, marginBottom: 8 },
-  storyRow: { paddingVertical: 14, borderBottomWidth: 1, borderBottomColor: "#EDE4D8" },
+  storyRow: { paddingVertical: 14, borderBottomWidth: 1, borderBottomColor: LINE },
   storyRowActive: { backgroundColor: "#F3E4DA", borderRadius: 12, paddingHorizontal: 12, borderBottomWidth: 0 },
   storyRowTitle: { fontSize: 18, fontWeight: "700", color: INK },
   storyRowMeta: { fontSize: 13, color: SECONDARY, marginTop: 3 },
-  menuRow: { paddingVertical: 16, borderBottomWidth: 1, borderBottomColor: "#EDE4D8" },
+  menuRow: { paddingVertical: 16, borderBottomWidth: 1, borderBottomColor: LINE },
   menuRowText: { fontSize: 16, fontWeight: "600", color: INK },
   menuRowSub: { fontSize: 13, color: SECONDARY, marginTop: 3 },
-  toggleRow: { flexDirection: "row", alignItems: "center", paddingVertical: 14, borderBottomWidth: 1, borderBottomColor: "#EDE4D8", gap: 12 },
+  toggleRow: { flexDirection: "row", alignItems: "center", paddingVertical: 14, borderBottomWidth: 1, borderBottomColor: LINE, gap: 12 },
   toggleRowDisabled: { opacity: 0.4 },
   toggleText: { flex: 1 },
 
@@ -631,6 +819,6 @@ const styles = StyleSheet.create({
   pickerQuestion: { fontSize: 20, fontWeight: "700", color: INK, marginTop: 18 },
   langList: { flex: 1 },
   langListInner: { paddingHorizontal: 28, paddingBottom: 40 },
-  langBtn: { paddingVertical: 16, borderBottomWidth: 1, borderBottomColor: "#EDE4D8" },
+  langBtn: { paddingVertical: 16, borderBottomWidth: 1, borderBottomColor: LINE },
   langBtnText: { fontSize: 16, fontWeight: "500", color: INK },
 });
