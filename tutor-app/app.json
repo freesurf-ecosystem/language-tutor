@@ -2,7 +2,7 @@
   "expo": {
     "name": "Slow English",
     "slug": "freesurf-english-tutor",
-    "version": "0.5.0",
+    "version": "0.5.1",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "automatic",
@@ -28,7 +28,7 @@
         "android.permission.INTERNET"
       ],
       "predictiveBackGestureEnabled": false,
-      "versionCode": 32,
+      "versionCode": 33,
       "blockedPermissions": [
         "android.permission.FOREGROUND_SERVICE",
         "android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK"
@@ -45,7 +45,17 @@
           "enableBackgroundRecording": false
         }
       ],
-      "expo-font"
+      "expo-font",
+      [
+        "expo-build-properties",
+        {
+          "android": {
+            "enableMinifyInReleaseBuilds": true,
+            "enableShrinkResourcesInReleaseBuilds": true
+          }
+        }
+      ],
+      "./plugins/with-r8-optimization"
     ]
   }
 }
